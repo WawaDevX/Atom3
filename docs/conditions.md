@@ -77,7 +77,7 @@ another example that will quit if you type quit
 ```
 var input = "hello"
 
-while [input ?= "quit"] {
+while [input != "quit"] {
   print("running")
   var input = input()
 }
