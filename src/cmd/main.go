@@ -1,21 +1,25 @@
 package main
 
 import (
-	"Atom3/src/core/parser"
-	"fmt"
+	interpreter "Atom3/src/core/interpreter"
 	"os"
 )
 
 func main() {
 
 	if len(os.Args) < 2 {
-		fmt.Println("Usage: atom3 <file.atom>")
+		ShowHelp()
 		return
 	}
 
-	if os.Args[1] == "version" {
+	if os.Args[1] == "--version" {
 		ShowVersion()
+	} else if os.Args[1] == "--help" {
+		ShowHelp()
+	} else if os.Args[1] == "init" {
+		InitNewProject()
 	} else {
-		parser.RunFile(os.Args[1])
+		interpreter.RunFile(os.Args[1])
 	}
+	
 }

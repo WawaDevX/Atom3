@@ -38,6 +38,20 @@ var isBufferingWhile = false
 var whileCond = ""
 var whileLines []string
 
+var forDepth = 0
+var isBufferingFor = false
+var forInit = ""
+var forCond = ""
+var forPost = ""
+var forLines []string
+
+var forEachDepth = 0
+var isBufferingForEach = false
+var forEachVariable = ""
+var forEachArray = ""
+var forEachLimit = -1
+var forEachLines []string
+
 var isBufferingFunc = false
 var currentFuncName = ""
 var currentFuncParams []string
@@ -202,7 +216,6 @@ func isNumeric(s string) bool {
 
 func evaluateCondition(condStr string) bool {
 	cond := strings.TrimSuffix(strings.TrimPrefix(condStr, "["), "]")
-	cond = strings.ReplaceAll(cond, "?=", "!=")
 
 	result, err := evaluator.Evaluate(cond, evalParams, arrLen, expressionFunctions())
 	if err != nil {
@@ -248,7 +261,7 @@ func RunLine(line string) {
 		currentFuncLines = append(currentFuncLines, line)
 		return
 	}
-
+	/* the function definer */
 	if strings.HasPrefix(line, "func ") {
 		header := strings.TrimPrefix(line, "func ")
 		header = strings.TrimSuffix(header, "{")
@@ -285,6 +298,151 @@ func RunLine(line string) {
 			currentFuncLines = []string{}
 			return
 		}
+	}
+
+	// foreach buffer check
+	if isBufferingForEach {
+		if line == "}" && forEachDepth == 0 {
+			isBufferingForEach = false
+			variable := forEachVariable
+			arrayName := forEachArray
+			limit := forEachLimit
+			body := forEachLines
+			forEachLines = nil
+			forEachVariable = ""
+			forEachArray = ""
+			forEachLimit = -1
+
+			if arrayName == "Range" {
+				if limit < 0 {
+					RaiseException("Range requires an explicit limit, for example Range[10]", ErrSyntax)
+					return
+				}
+				for i := 0; i < limit; i++ {
+					SetVariable(variable, strconv.Itoa(i), "int")
+					for _, foreachLine := range body {
+						RunLine(foreachLine)
+					}
+				}
+				return
+			}
+
+			arrayValue, exists := Arrays[arrayName]
+			if !exists {
+				RaiseException(fmt.Sprintf("Array '%s' not found or has not been defined yet!", arrayName), ErrNotFound)
+				return
+			}
+			items := arrayValue.Elements
+			if limit >= 0 && limit < len(items) {
+				items = items[:limit]
+			}
+			for _, element := range items {
+				SetVariable(variable, element.Value, element.ttype)
+				for _, foreachLine := range body {
+					RunLine(foreachLine)
+				}
+			}
+			return
+		}
+		forEachDepth += strings.Count(line, "{") - strings.Count(line, "}")
+		if forEachDepth < 0 {
+			forEachDepth = 0
+		}
+		forEachLines = append(forEachLines, line)
+		return
+	}
+
+	if strings.HasPrefix(line, "foreach ") {
+		header := strings.TrimSpace(strings.TrimPrefix(line, "foreach "))
+		header = strings.TrimSuffix(header, "{")
+		header = strings.TrimSpace(header)
+		parts := strings.Split(header, " : ")
+		if len(parts) == 2 {
+			forEachVariable = strings.TrimSpace(parts[0])
+			forEachArray = strings.TrimSpace(parts[1])
+			forEachLimit = -1
+			if strings.Contains(forEachArray, "[") && strings.HasSuffix(forEachArray, "]") {
+				arrayParts := strings.SplitN(forEachArray, "[", 2)
+				forEachArray = strings.TrimSpace(arrayParts[0])
+				limitText := strings.TrimSpace(strings.TrimSuffix(arrayParts[1], "]"))
+				limitText = ResolveValue(limitText, false)
+				limit, err := strconv.Atoi(limitText)
+				if err != nil {
+					RaiseException(fmt.Sprintf("For loop limit '%s' is invalid", limitText), ErrSyntax)
+					return
+				}
+				if limit < 0 {
+					RaiseException("For loop limit cannot be negative", ErrSyntax)
+					return
+				}
+				forEachLimit = limit
+			}
+			if forEachVariable == "" || forEachArray == "" {
+				RaiseException("foreach loop must use 'foreach item in array' syntax", ErrSyntax)
+				return
+			}
+			isBufferingForEach = true
+			forEachDepth = 0
+			forEachLines = []string{}
+			return
+		}
+		RaiseException("foreach loop must use 'foreach item in array' syntax", ErrSyntax)
+		return
+	}
+
+	// complex for buffer check
+	if isBufferingFor {
+		if line == "}" && forDepth == 0 {
+			isBufferingFor = false
+
+			init := forInit
+			cond := forCond
+			post := forPost
+			body := forLines
+			forLines = nil
+			forInit = ""
+			forCond = ""
+			forPost = ""
+
+			if init != "" {
+				RunLine(init)
+			}
+			for cond == "" || evaluateCondition(cond) {
+				for _, forLine := range body {
+					RunLine(forLine)
+				}
+				if post != "" {
+					RunLine(post)
+				}
+			}
+			return
+		}
+		forDepth += strings.Count(line, "{") - strings.Count(line, "}")
+		if forDepth < 0 {
+			forDepth = 0
+		}
+		forLines = append(forLines, line)
+		return
+	}
+
+	if strings.HasPrefix(line, "for ") {
+		header := strings.TrimSpace(strings.TrimPrefix(line, "for "))
+		header = strings.TrimSuffix(header, "{")
+		header = strings.TrimSpace(header)
+		parts := strings.Split(header, ";")
+		if len(parts) == 3 {
+			forInit = strings.TrimSpace(parts[0])
+			forCond = strings.TrimSpace(parts[1])
+			forPost = strings.TrimSpace(parts[2])
+			if strings.HasPrefix(forCond, "[") && strings.HasSuffix(forCond, "]") {
+			}
+			isBufferingFor = true
+			forDepth = 0
+			forLines = []string{}
+			return
+		}
+		RaiseException("for loop must use 'init; condition; post' syntax", ErrSyntax)
+		return
 	}
 
 	// while buffer check
@@ -376,6 +534,35 @@ func RunLine(line string) {
 			ImportFile(strings.TrimSpace(strings.TrimPrefix(line, "import ")))
 		}
 		return
+	}
+
+	if currentlyActive() {
+		if name, value, found := strings.Cut(line, "="); found {
+			name = strings.TrimSpace(name)
+			value = strings.TrimSpace(value)
+			validName := name != "" && atomlexer.IsIdentifierStart(name[0])
+			for i := 1; validName && i < len(name); i++ {
+				validName = atomlexer.IsIdentifierPart(name[i])
+			}
+			if validName && value != "" {
+				varType := "ident"
+				if strings.HasPrefix(value, "[") && strings.HasSuffix(value, "]") {
+					varType = "expr"
+				} else if strings.HasPrefix(value, "{") && strings.HasSuffix(value, "}") {
+					varType = "array"
+				} else if value == "true" || value == "false" {
+					varType = "bool"
+				} else if strings.HasPrefix(value, `"`) && strings.HasSuffix(value, `"`) {
+					varType = "string"
+				} else if isNumeric(value) {
+					varType = "int"
+				} else {
+					varType = "var"
+				}
+				SetVariable(name, value, varType)
+				return
+			}
+		}
 	}
 
 	stmt, err := parseStatement(line)

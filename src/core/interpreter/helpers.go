@@ -20,6 +20,8 @@ func ResolveValue(arg string, doexpr bool) string {
 
 		arrayname := parts[0]
 		existing, ok := Variables[arrayname]
+		index := ResolveValue(strings.TrimSuffix(parts[1], "]"), false)
+		indexresult, err := strconv.Atoi(index)
 
 		if !ok {
 			RaiseException(
@@ -35,8 +37,6 @@ func ResolveValue(arg string, doexpr bool) string {
 			return ""
 		}
 
-		index := ResolveValue(strings.TrimSuffix(parts[1], "]"), false)
-		indexresult, err := strconv.Atoi(index)
 		if err != nil {
 			RaiseException(
 				fmt.Sprintf("Index %s is invalid or empty", parts[1]),
