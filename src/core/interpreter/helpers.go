@@ -8,6 +8,8 @@ import (
 	atomlexer "Atom3/src/core/lexer"
 )
 
+var resolvedArrayCache = make(map[string]string)
+
 // Router function to determine a values true value.
 func ResolveValue(arg string, doexpr bool) string {
 
@@ -15,6 +17,9 @@ func ResolveValue(arg string, doexpr bool) string {
 		SetVariable("__temp__", arg, "expr")
 		return Variables["__temp__"].Value //TODO: make a better way of doing this.
 	} else if strings.Contains(arg, "[") {
+		if cached, exists := resolvedArrayCache[arg]; exists {
+			return cached
+		}
 
 		parts := strings.SplitN(arg, "[", 2)
 
@@ -50,7 +55,9 @@ func ResolveValue(arg string, doexpr bool) string {
 			)
 			return ""
 		} else {
-			return ResolveValue(Arrays[arrayname].Elements[indexresult].Value, false)
+			value := ResolveValue(Arrays[arrayname].Elements[indexresult].Value, false)
+			resolvedArrayCache[arg] = value
+			return value
 		}
 
 	}

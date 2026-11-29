@@ -7,6 +7,16 @@ import (
 	"strings"
 )
 
+/* Import states used to track module loading progress and prevent circular import loops */
+const (
+	moduleUnvisited = iota
+	moduleLoading
+	moduleLoaded
+)
+
+/* 16NB line size limit */
+const maxSourceLineSize = 16 * 1024 * 1024
+
 func RunFile(filename string) {
 	path, err := filepath.Abs(filename)
 	if err != nil {
@@ -29,17 +39,18 @@ func ImportFile(name string) {
 		RaiseException("Error resolving import path: "+err.Error(), ErrInternal)
 		return
 	}
-	if importedFiles[path] {
-		return
-	}
 	module := strings.TrimSuffix(filepath.Base(name), filepath.Ext(name))
 	runFile(path, module)
 }
 
 func runFile(filename, module string) {
-	if importedFiles[filename] {
+	switch importedFiles[filename] {
+	case moduleLoading:
+		return
+	case moduleLoaded:
 		return
 	}
+
 	file, err := os.Open(filename)
 	if err != nil {
 		RaiseException("Error opening file: "+err.Error(), ErrInternal)
@@ -47,7 +58,7 @@ func runFile(filename, module string) {
 	}
 	defer file.Close()
 
-	importedFiles[filename] = true
+	importedFiles[filename] = moduleLoading
 	previousFile := currentFile
 	previousModule := currentModule
 	currentFile = filename
@@ -59,6 +70,7 @@ func runFile(filename, module string) {
 	}()
 
 	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 0, 64*1024), maxSourceLineSize)
 	for scanner.Scan() {
 		currentLine++
 		RunLine(scanner.Text())
@@ -66,4 +78,6 @@ func runFile(filename, module string) {
 	if err := scanner.Err(); err != nil {
 		RaiseException("Error reading file: "+err.Error(), ErrInternal)
 	}
+
+	importedFiles[filename] = moduleLoaded
 }

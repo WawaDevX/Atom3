@@ -6,7 +6,7 @@ import (
 
 var currentFile string
 var currentModule string
-var importedFiles = make(map[string]bool)
+var importedFiles = make(map[string]int)
 var currentLine int
 
 // Wait pauses execution for a given number of seconds

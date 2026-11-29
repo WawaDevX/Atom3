@@ -31,6 +31,92 @@ func currentlyActive() bool {
 	return blockStack[len(blockStack)-1].active
 }
 
+var loopStatementCache = make(map[string]*Statement)
+
+func executeStatement(stmt *Statement) {
+	if stmt == nil {
+		return
+	}
+	if stmt.VarCall != nil {
+		val := stmt.VarCall.Value
+		varName := strings.TrimSpace(stmt.VarCall.Name)
+		varType := "ident"
+		if stmt.VarCall.FuncVal != nil {
+			result := ExecuteFunction(stmt.VarCall.FuncVal.Name, stmt.VarCall.FuncVal.Args)
+			if !result.returned {
+				return
+			}
+			val = result.value
+			varType = result.ttype
+		}
+		if varType == "ident" {
+			if strings.HasPrefix(val, "[") && strings.HasSuffix(val, "]") {
+				varType = "expr"
+			} else {
+				varType = DetermineType(val)
+			}
+		}
+		SetVariable(varName, val, varType)
+		return
+	}
+	if stmt.ReturnCall != nil {
+		if len(functionReturnStack) == 0 {
+			RaiseException("'return' cannot be used outside a function", ErrInvalidOperation)
+			return
+		}
+		frame := functionReturnStack[len(functionReturnStack)-1]
+		frame.value = ResolveValue(stmt.ReturnCall.Value, true)
+		frame.returned = true
+		return
+	}
+	if stmt.FuncCall != nil {
+		ExecuteFunction(stmt.FuncCall.Name, stmt.FuncCall.Args)
+	}
+}
+
+func runCachedLoopLine(line string) {
+	line = strings.TrimSpace(line)
+	if line == "" || strings.HasPrefix(line, "//") {
+		return
+	}
+
+	if strings.Contains(line, "=") && !strings.Contains(line, "==") && !strings.Contains(line, "!=") && !strings.Contains(line, "<=") && !strings.Contains(line, ">=") {
+		name, value, found := strings.Cut(line, "=")
+		name = strings.TrimSpace(name)
+		value = strings.TrimSpace(value)
+		validName := found && name != "" && atomlexer.IsIdentifierStart(name[0])
+		for i := 1; validName && i < len(name); i++ {
+			validName = atomlexer.IsIdentifierPart(name[i])
+		}
+		if validName && value != "" {
+			varType := "ident"
+			if strings.HasPrefix(value, "[") && strings.HasSuffix(value, "]") {
+				varType = "expr"
+			} else {
+				varType = DetermineType(value)
+			}
+			SetVariable(name, value, varType)
+			return
+		}
+	}
+
+	stmt, exists := loopStatementCache[line]
+	if !exists {
+		var err error
+		stmt, err = parseStatement(line)
+		if err != nil {
+			RaiseException(fmt.Sprintf("on line '%s': %v", line, err), ErrParse)
+			return
+		}
+		loopStatementCache[line] = stmt
+	}
+	if stmt != nil && stmt.IfCall != nil {
+		RunLine(line)
+		return
+	}
+	executeStatement(stmt)
+}
+
 var whileDepth = 0
 
 // Loop Buffering
@@ -312,7 +398,8 @@ func RunLine(line string) {
 			forEachVariable = ""
 			forEachArray = ""
 			forEachLimit = -1
-
+		
+			// The range builtin array.
 			if arrayName == "Range" {
 				if limit < 0 {
 					RaiseException("Range requires an explicit limit, for example Range[10]", ErrSyntax)
@@ -321,7 +408,7 @@ func RunLine(line string) {
 				for i := 0; i < limit; i++ {
 					SetVariable(variable, strconv.Itoa(i), "int")
 					for _, foreachLine := range body {
-						RunLine(foreachLine)
+						runCachedLoopLine(foreachLine)
 					}
 				}
 				return
@@ -339,7 +426,7 @@ func RunLine(line string) {
 			for _, element := range items {
 				SetVariable(variable, element.Value, element.ttype)
 				for _, foreachLine := range body {
-					RunLine(foreachLine)
+					runCachedLoopLine(foreachLine)
 				}
 			}
 			return
@@ -409,10 +496,10 @@ func RunLine(line string) {
 			}
 			for cond == "" || evaluateCondition(cond) {
 				for _, forLine := range body {
-					RunLine(forLine)
+					runCachedLoopLine(forLine)
 				}
 				if post != "" {
-					RunLine(post)
+					runCachedLoopLine(post)
 				}
 			}
 			return
@@ -458,7 +545,7 @@ func RunLine(line string) {
 
 			for evaluateCondition(cond) {
 				for _, loopLine := range body {
-					RunLine(loopLine)
+					runCachedLoopLine(loopLine)
 				}
 			}
 			return
@@ -529,6 +616,7 @@ func RunLine(line string) {
 		return
 	}
 
+	
 	if strings.HasPrefix(line, "import ") {
 		if currentlyActive() {
 			ImportFile(strings.TrimSpace(strings.TrimPrefix(line, "import ")))
@@ -544,6 +632,7 @@ func RunLine(line string) {
 			for i := 1; validName && i < len(name); i++ {
 				validName = atomlexer.IsIdentifierPart(name[i])
 			}
+			// TODO: Fix duplicate code.
 			if validName && value != "" {
 				varType := "ident"
 				if strings.HasPrefix(value, "[") && strings.HasSuffix(value, "]") {
@@ -609,6 +698,7 @@ func RunLine(line string) {
 			varType = result.ttype
 		}
 
+		// TODO: Fix duplicate code
 		if varType == "ident" {
 			if strings.HasPrefix(val, "[") && strings.HasSuffix(val, "]") {
 				varType = "expr"

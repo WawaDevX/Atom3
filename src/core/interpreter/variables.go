@@ -81,6 +81,7 @@ func splitArray(value string) []string {
 }
 
 func SetVariable(name string, value string, valType string) {
+	/* if its an expression trim the brackets and send it to the evaluator */
 	if valType == "expr" {
 		value = strings.TrimPrefix(value, `[`)
 		value = strings.TrimSuffix(value, `]`)
@@ -119,6 +120,7 @@ func SetVariable(name string, value string, valType string) {
 	}
 
 	if valType == "int" {
+		/* Try converting the string into a number value (a int or a float) */
 		if numVal, err := strconv.Atoi(value); err == nil {
 			evalParams[name] = numVal
 		} else if floatVal, err := strconv.ParseFloat(value, 64); err == nil {
@@ -129,6 +131,11 @@ func SetVariable(name string, value string, valType string) {
 	} else if valType == "bool" {
 		evalParams[name] = (value == "true")
 	} else if valType == "array" {
+		for key := range resolvedArrayCache {
+			if strings.HasPrefix(key, name+"[") {
+				delete(resolvedArrayCache, key)
+			}
+		}
 		arrayContents := strings.TrimSuffix(strings.TrimPrefix(value, `{`), `}`)
 		elements := splitArray(arrayContents)
 		var arrayElements []arrayElement
@@ -149,6 +156,11 @@ func SetVariable(name string, value string, valType string) {
 		evalParams[name] = arrayValues
 	} else {
 		delete(Arrays, name)
+		for key := range resolvedArrayCache {
+			if strings.HasPrefix(key, name+"[") {
+				delete(resolvedArrayCache, key)
+			}
+		}
 		value = strings.Trim(value, `" `)
 		evalParams[name] = value
 	}
