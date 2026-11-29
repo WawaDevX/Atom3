@@ -77,7 +77,7 @@ Egy másik példa ahol kilép a program ha beírod hogy `quit`:
 ```
 var bemenet = "hello"
 
-while [bemenet ?= "quit"] {
+while [bemenet != "quit"] {
     print("Fut")
     var bemenet = input()
 }
